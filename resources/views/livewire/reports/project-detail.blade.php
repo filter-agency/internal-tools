@@ -1,4 +1,5 @@
 @use('App\Domain\TimeTracking\HoursFormatter')
+@use('App\Models\AsanaTask')
 <div>
     <div class="flex items-start justify-between mb-6">
         <div>
@@ -255,7 +256,7 @@
                                 <td class="px-4 py-3 text-gray-500">{{ $entry->task?->name }}</td>
                                 <td class="px-4 py-3 text-gray-500 truncate max-w-xs">
                                     @if($entry->asanaTask)
-                                        <a href="https://app.asana.com/0/0/{{ $entry->asana_task_gid }}/f"
+                                        <a href="{{ AsanaTask::urlFor($entry->asana_task_gid) }}"
                                            target="_blank"
                                            rel="noopener noreferrer"
                                            class="text-blue-700 hover:underline">{{ $entry->asanaTask->name }}</a>
