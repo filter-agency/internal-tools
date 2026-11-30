@@ -8,4 +8,5 @@ enum GroupBy: string
     case Project = 'project';
     case Task = 'task';
     case User = 'user';
+    case AsanaTicket = 'asana_ticket';
 }

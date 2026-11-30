@@ -3,6 +3,7 @@
 namespace App\Domain\Reporting;
 
 use App\Domain\TimeTracking\HoursFormatter;
+use App\Models\AsanaTask;
 
 final class DetailedTimeCsvExport
 {
@@ -11,7 +12,7 @@ final class DetailedTimeCsvExport
         'Billable?', 'Invoiced?', 'Approved?', 'First Name', 'Last Name',
         'Employee Id', 'Roles', 'Employee?', 'Billable Rate', 'Billable Amount',
         'Cost Rate', 'Cost Amount', 'Currency', 'External Reference URL',
-        'Contract Position', 'Time Entry Id',
+        'Contract Position', 'Time Entry Id', 'Asana Task', 'Asana Task URL',
     ];
 
     public function __construct(private readonly TimeReportQuery $query) {}
@@ -69,6 +70,8 @@ final class DetailedTimeCsvExport
                 CsvFormatter::text($entry->external_reference ?? ''),
                 CsvFormatter::text($positions->labelOn($entry->user_id, $entry->spent_on)),
                 (string) $entry->id,
+                CsvFormatter::text($entry->asanaTask->name ?? ''),
+                $entry->asana_task_gid !== null ? CsvFormatter::field(AsanaTask::urlFor($entry->asana_task_gid)) : '',
             ];
 
             fwrite($handle, implode(',', $row)."\r\n");

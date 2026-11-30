@@ -4,6 +4,7 @@ use App\Domain\Reporting\CsvFormatter;
 use App\Domain\Reporting\DetailedTimeCsvExport;
 use App\Domain\Reporting\TimeReportQuery;
 use App\Enums\ContractPosition;
+use App\Models\AsanaTask;
 use App\Models\Client;
 use App\Models\Project;
 use App\Models\Task;
@@ -70,7 +71,28 @@ it('quotes fields containing double-quotes and escapes them', function () {
     expect(CsvFormatter::field('say "hello"'))->toBe('"say ""hello"""');
 });
 
-it('writes the correct 23 columns for a billable entry', function () {
+it('writes the linked Asana task name and URL, keeping the URL when the task is not cached', function () {
+    $linked = makeExportEntry(['entry' => ['asana_task_gid' => '1201', 'spent_on' => '2026-04-01']]);
+    AsanaTask::create(['gid' => '1201', 'asana_project_gid' => 'BOARD', 'name' => '=Fix login', 'is_completed' => false]);
+    TimeEntry::create([
+        'user_id' => $linked->user_id,
+        'project_id' => $linked->project_id,
+        'task_id' => $linked->task_id,
+        'spent_on' => '2026-04-02',
+        'hours' => 1.0,
+        'is_running' => false,
+        'is_billable' => false,
+        'billable_amount' => 0.0,
+        'asana_task_gid' => '9999',
+    ]);
+
+    $rows = array_map('str_getcsv', array_slice(explode("\r\n", trim(exportCsv())), 1));
+
+    expect(array_slice($rows[0], 23))->toBe(["'=Fix login", 'https://app.asana.com/0/0/1201/f'])
+        ->and(array_slice($rows[1], 23))->toBe(['', 'https://app.asana.com/0/0/9999/f']);
+});
+
+it('writes the correct 25 columns for a billable entry', function () {
     $entry = makeExportEntry();
     UserContractPosition::create([
         'user_id' => $entry->user_id,
@@ -82,7 +104,7 @@ it('writes the correct 23 columns for a billable entry', function () {
     $dataRow = $rows[1];
     $cols = str_getcsv($dataRow);
 
-    expect($cols)->toHaveCount(23);
+    expect($cols)->toHaveCount(25);
     expect($cols[0])->toBe('2026-04-01');          // Date
     expect($cols[1])->toBe('Acme Corp');            // Client
     expect($cols[2])->toBe('Website Redesign');     // Project
@@ -105,6 +127,8 @@ it('writes the correct 23 columns for a billable entry', function () {
     expect($cols[20])->toBe('10001');               // External Reference
     expect($cols[21])->toBe('Senior Developer');    // Contract Position on the entry date
     expect($cols[22])->toBe((string) $entry->id);   // Time Entry Id
+    expect($cols[23])->toBe('');                    // Asana Task
+    expect($cols[24])->toBe('');                    // Asana Task URL
 });
 
 it('labels each row with the contract position held on its own date', function () {
@@ -151,7 +175,7 @@ it('neutralises spreadsheet formulas in free-text cells', function () {
         ->and($cols[0])->toBe('2026-04-01')         // Date is generated, left alone
         ->and($cols[6])->toBe('2.00')               // Hours
         ->and($cols[22])->toBe((string) $entry->id) // Time Entry Id
-        ->and($cols)->toHaveCount(23);
+        ->and($cols)->toHaveCount(25);
 });
 
 it('quotes a neutralised formula note so it parses back intact', function () {
