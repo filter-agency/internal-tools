@@ -134,6 +134,9 @@ test('groupBy AsanaTicket groups ticketed time per ticket and the rest by client
     entry([...$base, 'task_id' => $meetings->id, 'hours' => 0.5]);
     entry([...$base, 'task_id' => $development->id, 'hours' => 1.0, 'asana_task_gid' => '9999']);
     entry([...$base, 'task_id' => $development->id, 'hours' => 4.0, 'asana_task_gid' => '1201', 'spent_on' => '2026-05-01']);
+    // Same hours as "Fix login" but inserted later: the tie is broken by label, not insertion order.
+    AsanaTask::create(['gid' => '1202', 'asana_project_gid' => 'BOARD', 'name' => 'Add search', 'is_completed' => false]);
+    entry([...$base, 'task_id' => $development->id, 'hours' => 3.5, 'asana_task_gid' => '1202']);
 
     $rows = (new TimeReportQuery(
         from: CarbonImmutable::parse('2026-04-01'),
@@ -142,6 +145,7 @@ test('groupBy AsanaTicket groups ticketed time per ticket and the rest by client
 
     expect($rows->map(fn ($row) => [$row->asana_task_gid, $row->label, $row->client_name, $row->project_name, $row->total_hours])->all())
         ->toBe([
+            ['1202', 'Add search', 'Acme', 'Website', 3.5],
             ['1201', 'Fix login', 'Acme', 'Website', 3.5],
             [null, 'Development', 'Acme', 'Website', 3.0],
             ['9999', '', 'Acme', 'Website', 1.0],
@@ -184,7 +188,9 @@ test('grouped report derives exact totals from one aggregate query for every gro
             ->and($result->totals->billableHours)->toBe(4.5)
             ->and($result->totals->billableAmount)->toBe(378.0)
             ->and($result->totals->uninvoicedAmount)->toBe(210.0)
-            ->and($aggregateQueries)->toHaveCount(1);
+            ->and($aggregateQueries)->toHaveCount(1)
+            // Only the Asana grouping adds ticket keys; the others (and the MCP report) keep their row shape.
+            ->and(array_key_exists('asana_task_gid', (array) $result->rows->first()))->toBe($groupBy === GroupBy::AsanaTicket);
 
         DB::disableQueryLog();
     }

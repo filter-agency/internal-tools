@@ -32,7 +32,12 @@
         @elseif($groupBy === 'asana_ticket')
         @php
             $allHours = (float) $rows->sum('total_hours');
-            $ticketedPercent = $allHours > 0 ? round($rows->whereNotNull('asana_task_gid')->sum('total_hours') / $allHours * 100) : 0;
+            $ticketedHours = (float) $rows->whereNotNull('asana_task_gid')->sum('total_hours');
+            $ticketedPercent = $allHours > 0 ? round($ticketedHours / $allHours * 100) : 0;
+            // Never claim 0% or 100% while both ticketed and unticketed rows are listed.
+            if ($ticketedHours > 0 && $ticketedHours < $allHours) {
+                $ticketedPercent = min(99, max(1, $ticketedPercent));
+            }
         @endphp
         <p class="px-4 pt-3 text-xs text-gray-500">{{ $ticketedPercent }}% of hours linked to an Asana ticket. Time without a ticket is shown as Client › Project › Task.</p>
         <table class="w-full text-sm">
