@@ -34,6 +34,12 @@ class AsanaTask extends Model
         ];
     }
 
+    /** Built from the gid alone, so it works for entries whose task is not in the local cache. */
+    public static function urlFor(string $gid): string
+    {
+        return 'https://app.asana.com/0/0/'.$gid.'/f';
+    }
+
     /** @return BelongsTo<AsanaProject, $this> */
     public function project(): BelongsTo
     {

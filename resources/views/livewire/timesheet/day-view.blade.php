@@ -257,7 +257,7 @@
                         <div class="text-sm text-gray-600 mt-0.5">{{ $entry->task->name }}</div>
                         @if ($entry->asana_task_gid)
                             <a
-                                href="https://app.asana.com/0/0/{{ $entry->asana_task_gid }}/f"
+                                href="{{ \App\Models\AsanaTask::urlFor($entry->asana_task_gid) }}"
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 class="inline-flex items-center gap-1 text-xs text-gray-500 hover:text-[#E1236C] mt-1 group"

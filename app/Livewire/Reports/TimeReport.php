@@ -24,6 +24,14 @@ class TimeReport extends Component
         $this->mountHasReportPeriod();
     }
 
+    /** Only the groupings this view has tabs for (time-report.blade.php); anything else falls back to Client. */
+    public function updatedGroupBy(string $value): void
+    {
+        if (! in_array($value, ['client', 'project', 'task', 'user'], true)) {
+            $this->groupBy = 'client';
+        }
+    }
+
     public function totals(): TotalsDto
     {
         return $this->buildQuery()->totals();

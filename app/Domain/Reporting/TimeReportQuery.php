@@ -63,9 +63,8 @@ final class TimeReportQuery
     {
         $rows = $this->groupedQuery($dim)
             ->get()
-            ->map(function (object $row): \stdClass {
-                /** @var \stdClass */
-                return (object) [
+            ->map(function (object $row) use ($dim): \stdClass {
+                $mapped = [
                     'id' => (int) $row->id,
                     'label' => (string) $row->label,
                     'client_name' => isset($row->client_name) ? (string) $row->client_name : null,
@@ -75,6 +74,15 @@ final class TimeReportQuery
                     'billable_amount' => round((float) $row->billable_amount, 2),
                     'uninvoiced_amount' => round((float) $row->uninvoiced_amount, 2),
                 ];
+
+                // Only this grouping carries them, so other groupings (and the MCP time report) keep their shape.
+                if ($dim === GroupBy::AsanaTicket) {
+                    $mapped['project_name'] = (string) $row->project_name;
+                    $mapped['asana_task_gid'] = $row->asana_task_gid !== null ? (string) $row->asana_task_gid : null;
+                }
+
+                /** @var \stdClass */
+                return (object) $mapped;
             });
 
         $totalHours = round((float) $rows->sum('total_hours'), 2);
@@ -157,6 +165,34 @@ final class TimeReportQuery
                     ->groupBy('users.id', 'users.name')
                     ->orderBy('users.name');
                 break;
+
+            case GroupBy::AsanaTicket:
+                // One row per Asana ticket per project; unticketed time falls back to one row per project + task.
+                // The label is the cached ticket name ('' if not cached) or, without a ticket, the task name.
+                // id is the project id, so several rows share it: a row is identified by id + asana_task_gid + label.
+                $query->join('projects', 'time_entries.project_id', '=', 'projects.id')
+                    ->join('clients', 'projects.client_id', '=', 'clients.id')
+                    ->join('tasks', 'time_entries.task_id', '=', 'tasks.id')
+                    ->leftJoin('asana_tasks', 'asana_tasks.gid', '=', 'time_entries.asana_task_gid')
+                    ->selectRaw('
+                        projects.id as id,
+                        time_entries.asana_task_gid as asana_task_gid,
+                        MAX(CASE WHEN time_entries.asana_task_gid IS NULL THEN tasks.name ELSE asana_tasks.name END) as label,
+                        clients.name as client_name,
+                        projects.name as project_name,
+                        COALESCE(SUM(time_entries.hours), 0) as total_hours,
+                        COALESCE(SUM(CASE WHEN time_entries.is_billable THEN time_entries.hours ELSE 0 END), 0) as billable_hours,
+                        COALESCE(SUM(time_entries.billable_amount), 0) as billable_amount,
+                        COALESCE(SUM(CASE WHEN time_entries.is_billable AND time_entries.invoiced_at IS NULL THEN time_entries.billable_amount ELSE 0 END), 0) as uninvoiced_amount
+                    ')
+                    ->groupBy('time_entries.asana_task_gid', 'projects.id', 'projects.name', 'clients.name')
+                    ->groupByRaw('CASE WHEN time_entries.asana_task_gid IS NULL THEN tasks.id END')
+                    ->orderByRaw('total_hours DESC')
+                    ->orderBy('clients.name')
+                    ->orderBy('projects.name')
+                    ->orderBy('label')
+                    ->orderBy('time_entries.asana_task_gid');
+                break;
         }
 
         return $query;
@@ -177,7 +213,7 @@ final class TimeReportQuery
         // id" cursor pointed at an arbitrary row. Any export over 200 rows then
         // skipped some entries and repeated others.
         return $this->baseQuery()
-            ->with(['project.client', 'task', 'user'])
+            ->with(['project.client', 'task', 'user', 'asanaTask'])
             ->orderBy('time_entries.spent_on')
             ->orderBy('time_entries.id')
             ->lazy(200);
