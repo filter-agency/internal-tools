@@ -7,7 +7,7 @@
 | Production | https://internal.filter.agency | `main` | AWS ECS + RDS, account `425904308311`, `eu-west-2` |
 | Staging | https://staging.internal.filter.agency | `staging` | Same account, separate cluster and database |
 
-Production moved from the DigitalOcean droplet (`159.65.19.139`) to AWS on 3 Dec 2026. The droplet is powered off and frozen (maintenance mode, workers and cron disabled) until it is deleted.
+Production moved from the DigitalOcean droplet (`159.65.19.139`) to AWS on 3 Dec 2026, and the droplet was deleted the same day. A final DigitalOcean snapshot of it is kept in the Filter DigitalOcean account.
 
 DNS for filter.agency is in GoDaddy. `internal` and `staging.internal` are CNAMEs to each environment's load balancer.
 
