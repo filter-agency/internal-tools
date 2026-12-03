@@ -2,117 +2,101 @@
 
 ## Environments
 
-| Environment | URL | Server |
-|---|---|---|
-| Production | https://internal.filter.agency | DigitalOcean droplet (2 vCPU / 4GB / 120GB) `159.65.19.139` |
+| Environment | URL | Branch | Hosting |
+|---|---|---|---|
+| Production | https://internal.filter.agency | `main` | AWS ECS + RDS, account `425904308311`, `eu-west-2` |
+| Staging | https://staging.internal.filter.agency | `staging` | Same account, separate cluster and database |
 
-Manual server setup — no Laravel Forge. Deploys are handled by GitHub Actions.
+Production moved from the DigitalOcean droplet (`159.65.19.139`) to AWS on 3 Dec 2026. The droplet is powered off and frozen (maintenance mode, workers and cron disabled) until it is deleted.
+
+DNS for filter.agency is in GoDaddy. `internal` and `staging.internal` are CNAMEs to each environment's load balancer.
+
+### What runs where
+
+Each environment is one ECS cluster on EC2 (Graviton, bridge networking) with three services and a one-off task, all from the same image (`Dockerfile`, `docker/entrypoint.sh`):
+
+| Service | Command | Production count |
+|---|---|---|
+| `internal-tools-web-<env>` | Nginx + PHP-FPM behind the load balancer | 1 |
+| `internal-tools-worker-<env>` | `php artisan queue:work` | 2 |
+| `internal-tools-scheduler-<env>` | `php artisan schedule:work` | 1 (never more, or scheduled jobs run twice) |
+| one-off task | migrations and any `artisan` command | on demand |
+
+Task counts and memory are set in `deploy/aws/<env>.env` and applied on every deploy. Change them there, not in the ECS console, or the next deploy puts them back. Staging's scheduler is 0 on purpose, so staging never talks to Asana, Breathe or Slack.
+
+The database is MySQL 8.4 on RDS (`internal-tools-rds-<env>`, private). Sessions, cache and the queue are database-backed, as before.
+
+### Configuration and secrets
+
+There is no `.env` file. Each container loads:
+
+- `internal-tools/app/<env>` (Secrets Manager): a JSON object of app settings (APP_KEY, Passport keys, Google, Asana, Breathe, Slack, mail and so on). `docker/entrypoint.sh` turns it into environment variables and rebuilds the config and route caches at start-up.
+- `internal-tools/rds/<env>`: database host and credentials.
+
+To change a setting, edit the secret in the Secrets Manager console, then redeploy (re-run the latest "Deploy to AWS" workflow) so running containers pick it up. Never paste secret values into chat or Slack.
+
+APP_KEY must stay the same: stored Google and Asana tokens are encrypted with it, and the Livewire update URL is derived from it.
+
+### Access
+
+Use the CLI profile `internal-tools` (`aws login --profile internal-tools`, then `export AWS_PROFILE=internal-tools`). Logs are in CloudWatch: `/internal-tools/<env>/{web,worker,scheduler,oneoff}`.
 
 ---
 
 ## Deploy
 
-Deploys trigger automatically on push to `main` via GitHub Actions (`.github/workflows/deploy.yml`).
+Pushes to `staging` deploy staging, and pushes to `main` deploy production (`.github/workflows/deploy-aws.yml`). A manual run of the workflow deploys the chosen branch the same way. The workflow (steps in `deploy/aws/release.sh`):
 
-The deploy workflow SSHes into the droplet as the `deploy` user and runs:
+1. Builds the arm64 image and pushes it to ECR, tagged with the commit (skipped if that tag already exists).
+2. Puts the app into maintenance mode and waits for running queue jobs to finish.
+3. Production only: takes an RDS snapshot `internal-tools-production-predeploy-<sha>-<run>`. The last 10 are kept.
+4. Runs `php artisan migrate --force` as a one-off task on the new image.
+5. Moves web, worker and scheduler to the new image and applies `deploy/aws/<env>.env`.
+6. Takes the app out of maintenance mode, even if a step above failed.
 
-```bash
-cd /var/www/internal.filter.agency
-trap 'php artisan up || true' EXIT
-php artisan down --retry=60 || true
-git pull origin main
-composer install --no-dev --no-interaction --optimize-autoloader
-npm ci && npm run build
-php artisan migrate --force
-php artisan config:cache
-php artisan route:cache
-php artisan view:cache
-```
-
-The app is put into maintenance mode for the duration of the deploy (`artisan down`/`up`). This isn't just for show — without it, a live request landing mid-deploy can make PHP-FPM (running as `www-data`) recompile a view itself, writing it with permissions the `deploy` user can't later overwrite, which fails `artisan view:cache` with a permission error. The `trap` guarantees `artisan up` runs even if a step fails, so a broken deploy can't leave the site stuck in maintenance mode.
-
-Queue restart signals and the worker's between-jobs liveness checks use the
-dedicated `QUEUE_WORKER_CACHE_STORE` (`file` on this single-server deployment).
-The normal application cache remains database-backed. This separation means a
-brief MySQL outage can pause database jobs without also crashing the worker's
-restart check; Supervisor can then keep the worker alive until MySQL recovers.
-
-To trigger a manual deploy, push any commit to `main` or run an empty commit:
-
-```bash
-git commit --allow-empty -m "chore: trigger deploy"
-git push origin main
-```
-
-Deploy logs are visible in GitHub → Actions tab.
+Deploy logs are in GitHub → Actions. To deploy without a code change, re-run the latest workflow run or push an empty commit.
 
 ---
 
 ## Rollback
 
-If a deploy breaks production, SSH in and revert manually:
+**Bad code, no schema change:** revert the commit on `main` and push, or re-run the "Deploy to AWS" workflow from an earlier successful run. The image for that commit is still in ECR, so it is not rebuilt.
 
-```bash
-ssh deploy@159.65.19.139
-cd /var/www/internal.filter.agency
-trap 'php artisan up || true' EXIT
-php artisan down --retry=60 || true
-git log --oneline -10          # find the last good commit hash
-git checkout <commit-hash>
-composer install --no-dev --no-interaction --optimize-autoloader
-npm ci && npm run build
-php artisan migrate --force    # only if rollback includes a migration reversal
-php artisan config:cache && php artisan route:cache && php artisan view:cache
-```
-
-If a migration must be reversed: `php artisan migrate:rollback` — confirm with Paul before running in production.
+**Bad migration:** `php artisan migrate:rollback` as a one-off task (see below), then deploy the previous commit. Confirm with Paul before running it in production.
 
 ---
 
-## Restore from Backup
+## Restore from backup
 
-Backups are taken via daily DigitalOcean droplet snapshots. These cover the full server state: OS, MySQL data directory, app files, and `.env`.
+- **Automated RDS backups:** daily at 02:00–02:30 UTC, kept 14 days in production (7 in staging), with point-in-time restore.
+- **Pre-deploy snapshots:** one per production deploy, last 10 kept.
 
-To restore from a snapshot, use the DigitalOcean console to restore the droplet to the desired snapshot. Note: this restores the entire server to that point in time.
+Both restore to a **new** RDS instance (RDS console → Snapshots or Automated backups → Restore). Then either point the app at it by updating `internal-tools/rds/<env>` and redeploying, or copy the tables you need across. Put the app into maintenance mode first if you are replacing live data.
 
-### Restore database only (from mysqldump)
+Application files are in git and images in ECR. Redeploy the right commit rather than restoring files.
 
-If you need to restore just the database without a full droplet restore:
-
-```bash
-# 1. Take a manual dump first (safety net)
-mysqldump -u internal_tools -p internal_tools > /tmp/pre-restore-backup.sql
-
-# 2. Restore from a dump file
-mysql -u internal_tools -p internal_tools < /path/to/dump.sql
-
-# 3. Clear caches
-php artisan cache:clear
-```
-
-### Restore application files
-
-Application files are in git — re-deploy from the correct commit rather than restoring from backup.
+Backups from the droplet era are in the DigitalOcean Spaces bucket `filter-internal-tools` until they are moved to S3.
 
 ---
 
-## Server Details
+## Running artisan in production
 
-| Component | Details |
-|---|---|
-| OS | Ubuntu 22.04 LTS |
-| Web server | Nginx |
-| PHP | 8.2 + PHP-FPM (`/run/php/php8.2-fpm.sock`) |
-| Database | MySQL 8.0, database: `internal_tools`, user: `internal_tools` |
-| App directory | `/var/www/internal.filter.agency` |
-| Deploy user | `deploy` |
-| SSL | Let's Encrypt (Certbot, auto-renewing via systemd timer) |
+Run a one-off task from the deployed image (it uses the same secrets and database as the app, prints its log and fails on a non-zero exit):
 
-`.env` lives at `/var/www/internal.filter.agency/.env` — never committed to git. Google OAuth credentials and DB password are stored there.
+```bash
+export AWS_PROFILE=internal-tools
+deploy/aws/release.sh run production 900 php artisan <command> [args]
+```
+
+For example, `deploy/aws/release.sh run production 300 php artisan breathe:sync-employees --dry-run`. For an interactive shell, use ECS Exec on a running web task (`aws ecs execute-command --cluster internal-tools-production --task <task-id> --container app --interactive --command sh`). ECS Exec ends the command when the session closes, so use a one-off task for anything long-running.
+
+Maintenance mode by hand: `deploy/aws/release.sh down production` and `deploy/aws/release.sh up production`.
 
 ---
 
 ## Common Artisan commands
+
+In production, run these as one-off tasks (see "Running artisan in production").
 
 ```bash
 # Run migrations
@@ -141,8 +125,8 @@ php artisan optimize:clear
 
 `users:import-employee-matrix` sets each person's start date, leave date and person type (employee or contractor) from HR's "Employee Matrix" spreadsheet. The file holds personal data, so keep it outside the web root and delete it afterwards.
 
-1. Copy the HR xlsx to the server outside the web root, for example `scp employee-matrix.xlsx deploy@<server>:/tmp/`.
-2. From the app directory, run it with `--dry-run` and review the output: `php artisan users:import-employee-matrix /tmp/employee-matrix.xlsx --dry-run`. Nothing is written. The table shows `new (was old)` for every field that would change. Read each section underneath: unmatched names, people listed more than once, leave dates before start dates, leave dates that differ from the matrix, skipped rows, and approximated leave dates.
+1. Get the HR xlsx into a running web container outside the web root. There is no SSH on AWS: use ECS Exec, or ask Paul.
+2. Run it with `--dry-run` and review the output: `php artisan users:import-employee-matrix /tmp/employee-matrix.xlsx --dry-run`. Nothing is written. The table shows `new (was old)` for every field that would change. Read each section underneath: unmatched names, people listed more than once, leave dates before start dates, leave dates that differ from the matrix, skipped rows, and approximated leave dates.
 3. Run it for real, without `--dry-run`.
 4. Delete the file: `rm /tmp/employee-matrix.xlsx`.
 
@@ -162,8 +146,8 @@ Notes:
 - **Person type:** "Employee" or "Contractor" sets the contractor flag. Any other type leaves it unchanged and is reported.
 - **No auto-deactivation:** a passed leave date does not deactivate or archive anyone. Do that by hand.
 - **Alerts** go to `BREATHE_SYNC_ALERT_EMAIL` when the sync fails, a current Breathe employee has no account here, or a record is bad (leave date before join date, unknown person type). The same set of issues is emailed only once. A clean run resets this.
-- **Config** (`.env`): `BREATHE_API_KEY`, `BREATHE_BASE_URL` (production `https://api.breathehr.com/v1`, sandbox `https://api.sandbox.breathehr.info/v1`) and `BREATHE_SYNC_ALERT_EMAIL`. After changing them, run `php artisan config:cache`.
-- **Check by hand:** `sudo -u deploy -H php artisan breathe:sync-employees --dry-run` shows every change and every unmatched person without saving or emailing anything.
+- **Config** (the `internal-tools/app/<env>` secret): `BREATHE_API_KEY`, `BREATHE_BASE_URL` (production `https://api.breathehr.com/v1`, sandbox `https://api.sandbox.breathehr.info/v1`) and `BREATHE_SYNC_ALERT_EMAIL`. After changing them, redeploy so the containers pick them up.
+- **Check by hand:** `deploy/aws/release.sh run production 300 php artisan breathe:sync-employees --dry-run` shows every change and every unmatched person without saving or emailing anything.
 - Breathe returns personal data (bank details, NI numbers). Only the fields above are stored, and failed responses are never logged.
 
 The Employee Matrix import below predates the Breathe sync. Don't use it for people linked to Breathe, because the next sync overwrites what it sets.
@@ -175,4 +159,4 @@ The Employee Matrix import below predates the Breathe sync. Don't use it for peo
 | Role | Person | Contact |
 |---|---|---|
 | Product owner | Paul Halfpenny | paul@filteragency.com |
-| Server SSH key | deploy user | `~/.ssh/internal_tools_actions_deploy` (local Mac) |
+| AWS account | Internal Tools account `425904308311` | CLI profile `internal-tools` |

@@ -2,7 +2,6 @@ name: Deploy to AWS
 
 # Push to staging -> staging, push to main -> production (as the ticket specifies).
 # A manual run deploys the chosen branch the same way: main to production, any other branch to staging.
-# Runs alongside deploy.yml (droplet) until cutover.
 on:
   push:
     branches: [staging, main]
@@ -83,7 +82,7 @@ jobs:
       - name: Release web, workers and scheduler
         run: bash deploy/aws/release.sh release "$ENV_NAME" "${{ steps.image.outputs.uri }}"
 
-      # Runs even if a step above failed, as the droplet deploy does
+      # Runs even if a step above failed, so a broken deploy never leaves the site in maintenance mode
       - name: Maintenance mode off
         if: always() && steps.down.outcome == 'success'
         run: bash deploy/aws/release.sh up "$ENV_NAME"
