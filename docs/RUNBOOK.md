@@ -48,13 +48,15 @@ Use the CLI profile `internal-tools` (`aws login --profile internal-tools`, then
 Pushes to `staging` deploy staging, and pushes to `main` deploy production (`.github/workflows/deploy-aws.yml`). A manual run of the workflow deploys the chosen branch the same way. The workflow (steps in `deploy/aws/release.sh`):
 
 1. Builds the arm64 image and pushes it to ECR, tagged with the commit (skipped if that tag already exists).
-2. Puts the app into maintenance mode and waits for running queue jobs to finish.
-3. Production only: takes an RDS snapshot `internal-tools-production-predeploy-<sha>-<run>`. The last 10 are kept.
-4. Runs `php artisan migrate --force` as a one-off task on the new image.
-5. Moves web, worker and scheduler to the new image and applies `deploy/aws/<env>.env`.
-6. Takes the app out of maintenance mode, even if a step above failed.
+2. Checks for pending migrations (`migrate:status --pending=1`, as a one-off task on the new image).
+3. **Only if there are pending migrations** (or the check fails): puts the app into maintenance mode, waits for running queue jobs to finish and, in production, takes an RDS snapshot `internal-tools-production-predeploy-<sha>-<run>` (the last 10 are kept).
+4. Runs `php artisan migrate --force` (a no-op when nothing is pending).
+5. Moves web, worker and scheduler to the new image and applies `deploy/aws/<env>.env`. Web is replaced with no gap; workers finish their current job (up to 2 minutes) before the new ones start.
+6. Takes the app out of maintenance mode if step 3 put it in, even if a step above failed.
 
-Deploy logs are in GitHub → Actions. To deploy without a code change, re-run the latest workflow run or push an empty commit.
+A deploy without migrations has no downtime. One with migrations is down from step 3 to step 6 (about 9 minutes), because the old code may not work with the new schema.
+
+The whole run takes about 7 minutes without migrations, most of it ECS swapping containers. Deploy logs are in GitHub → Actions. To deploy without a code change, re-run the latest workflow run or push an empty commit.
 
 ---
 

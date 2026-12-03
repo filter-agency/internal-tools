@@ -63,17 +63,30 @@ jobs:
       - name: Point the one-off task at the new image
         run: bash deploy/aws/release.sh prepare "$ENV_NAME" "${{ steps.image.outputs.uri }}"
 
+      # Downtime only when the new code brings migrations: the old code may not work with the new schema.
+      # Without migrations, web is replaced with no gap and the site stays up for the whole release.
+      # A failed check (non-zero for any reason) counts as pending, so the deploy falls back to the safe path.
+      - name: Pending migrations?
+        id: migrations
+        if: steps.image.outputs.deployed == 'true'
+        run: |
+          if bash deploy/aws/release.sh run "$ENV_NAME" 300 php artisan migrate:status --pending=1; then
+            echo "pending=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "pending=true" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Maintenance mode on
         id: down
-        if: steps.image.outputs.deployed == 'true'
+        if: steps.migrations.outputs.pending == 'true'
         run: bash deploy/aws/release.sh down "$ENV_NAME"
 
       - name: Wait for running jobs to finish
-        if: steps.image.outputs.deployed == 'true'
+        if: steps.migrations.outputs.pending == 'true'
         run: bash deploy/aws/release.sh await-idle "$ENV_NAME"
 
       - name: Snapshot the database
-        if: env.ENV_NAME == 'production'
+        if: env.ENV_NAME == 'production' && steps.migrations.outputs.pending == 'true'
         run: bash deploy/aws/release.sh snapshot "$ENV_NAME" "${GITHUB_SHA::7}-${GITHUB_RUN_ID}"
 
       - name: Migrate
