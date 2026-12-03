@@ -77,7 +77,7 @@ Both restore to a **new** RDS instance (RDS console → Snapshots or Automated b
 
 Application files are in git and images in ECR. Redeploy the right commit rather than restoring files.
 
-Backups from the droplet era are in the DigitalOcean Spaces bucket `filter-internal-tools` until they are moved to S3.
+Nightly backups from the droplet era (112 zips, 5 Sep to 3 Dec 2026) are in the S3 bucket `filter-internal-tools-legacy-backups` in the main Filter AWS account (`740197546157`, `eu-west-2`), not the Internal Tools account. They were moved there from DigitalOcean Spaces on 3 Dec 2026.
 
 ---
 
