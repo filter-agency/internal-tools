@@ -99,7 +99,7 @@ class TimeEntry extends Model
      * Setting hours rounds to the nearest whole minute and keeps both
      * columns in step, so existing callers can keep writing hours.
      *
-     * @return Attribute<never, mixed>
+     * @return Attribute<string, mixed>
      */
     protected function hours(): Attribute
     {
@@ -110,7 +110,7 @@ class TimeEntry extends Model
         });
     }
 
-    /** @return Attribute<never, mixed> */
+    /** @return Attribute<int, mixed> */
     protected function minutes(): Attribute
     {
         return Attribute::make(set: fn (mixed $value): array => [
