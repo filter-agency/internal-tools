@@ -9,6 +9,7 @@ use App\Models\TimeEntry;
 use App\Models\User;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Livewire\Livewire;
 
 uses(RefreshDatabase::class);
@@ -100,6 +101,8 @@ test('saving the week leaves an untouched cell whose h:mm value does not round-t
         'hours' => 1.09,
         'notes' => null,
     ]);
+    // Stored before minute precision, so not on a whole minute.
+    DB::table('time_entries')->where('id', $entry->id)->update(['hours' => 1.09]);
 
     $rowKey = weekViewRowKey($project, $task);
     Livewire::test(WeekView::class)

@@ -17,6 +17,7 @@ use App\Models\TimeEntryAudit;
 use App\Models\User;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
 
@@ -177,6 +178,8 @@ it('saves nothing from the week when one changed cell is in a locked month', fun
 it('saves the week around an untouched locked cell whose h:mm value does not round-trip', function () {
     // 1.09h shows as 1:05, which parses back as 1.08h.
     $julyEntry = timesheetLockEntry($this->project, $this->task, $this->worker, '2026-07-28', 1.09);
+    // Stored before minute precision, so not on a whole minute.
+    DB::table('time_entries')->where('id', $julyEntry->id)->update(['hours' => 1.09]);
     $augustEntry = timesheetLockEntry($this->project, $this->task, $this->worker, '2026-08-01', 1.0);
     timesheetLockJuly($this->client);
     $this->worker->update(['schedule_preferences' => ['hours_display_format' => HoursFormatter::FORMAT_HHMM]]);
@@ -203,6 +206,8 @@ it('keeps the stored hours when an admin under an override edits only the notes'
         'hours' => 1.09,
         'notes' => null,
     ]);
+    // Stored before minute precision, so not on a whole minute.
+    DB::table('time_entries')->where('id', $entry->id)->update(['hours' => 1.09]);
     $lock = timesheetLockJuly($this->client);
     app(MonthLockService::class)->openOverride($lock, $this->admin, 'Correcting a mis-booked task');
     $this->actingAs($this->admin);
