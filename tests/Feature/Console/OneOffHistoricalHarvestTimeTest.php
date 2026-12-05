@@ -247,7 +247,7 @@ test('historical Harvest import commits mapped fields and only adds time entries
         ->and($imported->user->name)->toBe('Dave Page')
         ->and($imported->task->name)->toBe('Design & UX')
         ->and($imported->spent_on->toDateString())->toBe('2025-09-01')
-        ->and((float) $imported->hours)->toBe($firstHours)
+        ->and((float) $imported->hours)->toBe(TimeEntry::normalizeHours($firstHours))
         ->and($imported->notes)->toBe('Imported note, with punctuation')
         ->and($imported->is_running)->toBeFalse()
         ->and($imported->timer_started_at)->toBeNull()

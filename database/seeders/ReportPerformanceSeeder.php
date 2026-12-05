@@ -105,7 +105,8 @@ class ReportPerformanceSeeder extends Seeder
                     }
 
                     $taskId = $taskIds->random();
-                    $hours = round(rand(50, 400) / 100, 2); // 0.5–4.0 hours
+                    $minutes = rand(30, 240); // 0.5–4.0 hours
+                    $hours = round($minutes / 60, 6);
                     $rate = 84.0;
                     $isBillable = (bool) $project->is_billable;
 
@@ -115,6 +116,7 @@ class ReportPerformanceSeeder extends Seeder
                         'task_id' => $taskId,
                         'spent_on' => $current->toDateString(),
                         'hours' => $hours,
+                        'minutes' => $minutes,
                         'notes' => null,
                         'is_running' => false,
                         'timer_started_at' => null,

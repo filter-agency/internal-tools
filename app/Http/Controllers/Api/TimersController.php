@@ -59,7 +59,7 @@ class TimersController
             'project_id' => $data['project_id'],
             'task_id' => $data['task_id'],
             'spent_on' => $data['spent_on'],
-            'hours' => 0.01,
+            'hours' => 0.0,
             'notes' => $data['notes'] ?? null,
             'asana_task_gid' => $data['asana_task_gid'] ?? null,
         ]);

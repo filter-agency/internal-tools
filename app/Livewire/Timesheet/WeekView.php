@@ -463,7 +463,7 @@ class WeekView extends Component
                 $hours = HoursParser::parse($raw);
 
                 if ($existingForCell->isNotEmpty()) {
-                    $storedTotal = round((float) $existingForCell->sum(fn (TimeEntry $entry) => (float) $entry->hours), 2);
+                    $storedTotal = round((float) $existingForCell->sum(fn (TimeEntry $entry) => (float) $entry->hours), 6);
                     // A cell still showing what render() filled it with is
                     // untouched, even when h:mm does not parse back to the
                     // stored value (1.09h shows as 1:05, which parses as 1.08h).

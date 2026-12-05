@@ -4,7 +4,10 @@ namespace App\Models;
 
 use App\Casts\Decimal;
 use App\Domain\TimeTracking\MonthLockGuard;
+use Brick\Math\BigDecimal;
+use Brick\Math\RoundingMode;
 use Database\Factories\TimeEntryFactory;
+use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -16,7 +19,8 @@ use Illuminate\Support\Carbon;
  * @property int $project_id
  * @property int $task_id
  * @property Carbon $spent_on
- * @property float $hours
+ * @property float $hours Derived from minutes, to 6 decimal places.
+ * @property int $minutes Source of truth for the entry's duration.
  * @property string|null $notes
  * @property bool $is_running
  * @property Carbon|null $timer_started_at
@@ -42,7 +46,7 @@ class TimeEntry extends Model
     use HasFactory;
 
     protected $fillable = [
-        'user_id', 'project_id', 'task_id', 'spent_on', 'hours', 'notes',
+        'user_id', 'project_id', 'task_id', 'spent_on', 'hours', 'minutes', 'notes',
         'is_running', 'timer_started_at', 'is_billable', 'billable_rate_snapshot',
         'billable_amount', 'invoiced_at', 'external_reference',
         'asana_task_gid', 'asana_synced_at', 'asana_sync_error', 'asana_sync_error_code',
@@ -63,7 +67,8 @@ class TimeEntry extends Model
     {
         return [
             'spent_on' => 'date',
-            'hours' => Decimal::class.':2',
+            'hours' => Decimal::class.':6',
+            'minutes' => 'integer',
             'is_running' => 'boolean',
             'timer_started_at' => 'datetime',
             'is_billable' => 'boolean',
@@ -72,6 +77,46 @@ class TimeEntry extends Model
             'invoiced_at' => 'datetime',
             'asana_synced_at' => 'datetime',
         ];
+    }
+
+    /**
+     * Hours as stored for whole minutes: 5 → "0.083333".
+     */
+    public static function hoursFromMinutes(int $minutes): string
+    {
+        return (string) BigDecimal::of($minutes)->dividedBy(60, 6, RoundingMode::HALF_UP);
+    }
+
+    /**
+     * Hours rounded to the nearest whole minute, as they will be stored.
+     */
+    public static function normalizeHours(float $hours): float
+    {
+        return (float) self::hoursFromMinutes((int) round($hours * 60));
+    }
+
+    /**
+     * Setting hours rounds to the nearest whole minute and keeps both
+     * columns in step, so existing callers can keep writing hours.
+     *
+     * @return Attribute<never, mixed>
+     */
+    protected function hours(): Attribute
+    {
+        return Attribute::make(set: function (mixed $value): array {
+            $minutes = (int) round((float) $value * 60);
+
+            return ['minutes' => $minutes, 'hours' => self::hoursFromMinutes($minutes)];
+        });
+    }
+
+    /** @return Attribute<never, mixed> */
+    protected function minutes(): Attribute
+    {
+        return Attribute::make(set: fn (mixed $value): array => [
+            'minutes' => (int) $value,
+            'hours' => self::hoursFromMinutes((int) $value),
+        ]);
     }
 
     /** @return BelongsTo<User, $this> */

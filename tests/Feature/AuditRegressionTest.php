@@ -269,7 +269,7 @@ it('preserves the saved fractional billing amount on a notes-only edit', functio
     $project->users()->updateExistingPivot($user->id, ['hourly_rate_override' => 100]);
     $service = app(TimeEntryService::class);
     $entry = $service->create($user, [...auditEntryData($project, $task), 'hours' => 0.3333])->fresh();
-    expect((float) $entry->hours)->toBe(0.33)->and((float) $entry->billable_amount)->toBe(33.33);
+    expect((float) $entry->hours)->toBe(0.333333)->and((float) $entry->billable_amount)->toBe(33.33);
 
     $service->update($entry, ['notes' => 'Corrected note']);
     expect((float) $entry->billable_amount)->toBe(33.33);

@@ -97,7 +97,7 @@ final class CalendarService
                 'title' => $item['summary'] ?? 'Untitled event',
                 'start_formatted' => $start->format('H:i'),
                 'end_formatted' => $end->format('H:i'),
-                'hours' => round($start->diffInMinutes($end) / 60, 2),
+                'hours' => round($start->diffInMinutes($end) / 60, 6),
                 'start_ts' => $start->timestamp,
             ];
         }

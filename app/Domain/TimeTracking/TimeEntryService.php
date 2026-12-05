@@ -30,14 +30,15 @@ final class TimeEntryService
             $task = Task::findOrFail($data['task_id']);
             $this->ensureAssignment($user, $project, $task);
 
-            $resolution = $this->rateResolver->resolveWithHours($project, $task, $user, $data['hours']);
+            $hours = TimeEntry::normalizeHours((float) $data['hours']);
+            $resolution = $this->rateResolver->resolveWithHours($project, $task, $user, $hours);
 
             return TimeEntry::create([
                 'user_id' => $user->id,
                 'project_id' => $project->id,
                 'task_id' => $task->id,
                 'spent_on' => $data['spent_on'],
-                'hours' => $data['hours'],
+                'hours' => $hours,
                 'notes' => $data['notes'] ?? null,
                 'is_running' => false,
                 'is_billable' => $resolution->isBillable,
@@ -56,7 +57,14 @@ final class TimeEntryService
         return app(MonthLockGuard::class)->withEntryWrites([$entry], function () use ($entry, $data): TimeEntry {
             $projectId = $data['project_id'] ?? $entry->project_id;
             $taskId = $data['task_id'] ?? $entry->task_id;
-            $hours = $data['hours'] ?? (float) $entry->hours;
+            // Hours are only rewritten when the minutes change, so editing an
+            // entry stored before minute precision keeps its original hours.
+            $hours = (float) $entry->hours;
+            $hoursChanged = array_key_exists('hours', $data)
+                && (int) round((float) $data['hours'] * 60) !== (int) round($hours * 60);
+            if ($hoursChanged) {
+                $hours = TimeEntry::normalizeHours((float) $data['hours']);
+            }
 
             $project = Project::with(['tasks', 'users'])->findOrFail($projectId);
             $task = Task::findOrFail($taskId);
@@ -75,12 +83,15 @@ final class TimeEntryService
                 'project_id' => $project->id,
                 'task_id' => $task->id,
                 'spent_on' => $data['spent_on'] ?? $entry->spent_on->toDateString(),
-                'hours' => $hours,
                 'notes' => array_key_exists('notes', $data) ? $data['notes'] : $entry->notes,
                 'is_billable' => $resolution->isBillable,
                 'billable_rate_snapshot' => $resolution->rateSnapshot,
                 'billable_amount' => $resolution->billableAmount,
             ];
+
+            if ($hoursChanged) {
+                $update['hours'] = $hours;
+            }
 
             if (array_key_exists('asana_task_gid', $data)) {
                 $update['asana_task_gid'] = $data['asana_task_gid'];
@@ -149,8 +160,8 @@ final class TimeEntryService
                 if ($current->is_running && $current->timer_started_at !== null) {
                     app(MonthLockGuard::class)->withEntryWrite($current, function () use ($current): void {
                         $elapsedSeconds = $current->timer_started_at->diffInSeconds(Carbon::now(), false);
-                        $newHours = round((float) $current->hours + max(0.0, $elapsedSeconds) / 3600, 2);
-                        $newHours = max(0.01, min(24.0, $newHours));
+                        $newMinutes = (int) round(((float) $current->hours * 3600 + max(0.0, $elapsedSeconds)) / 60);
+                        $newHours = round(max(1, min(24 * 60, $newMinutes)) / 60, 6);
                         $resolution = $this->savedBilling($current, $newHours);
                         $current->update([
                             'hours' => $newHours, 'is_running' => false, 'timer_started_at' => null,

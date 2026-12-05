@@ -72,7 +72,8 @@ test('float inputs do not reach brick math when decimal attributes are cast', fu
     }
 
     expect($deprecations)->toBeEmpty()
-        ->and($entry->hours)->toBe('2.50')
+        ->and($entry->hours)->toBe('2.500000')
+        ->and($entry->minutes)->toBe(150)
         ->and($entry->billable_rate_snapshot)->toBe('84.00')
         ->and($entry->billable_amount)->toBe('210.00');
 });

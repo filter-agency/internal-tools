@@ -82,7 +82,7 @@ final class InternalMcpActions
             'project_id' => (int) $validated['project_id'],
             'task_id' => (int) $validated['task_id'],
             'spent_on' => (string) $validated['spent_on'],
-            'hours' => 0.01,
+            'hours' => 0.0,
             'notes' => $validated['notes'] ?? null,
             'asana_task_gid' => $validated['asana_task_gid'] ?? null,
         ]);

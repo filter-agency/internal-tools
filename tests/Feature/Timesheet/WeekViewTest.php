@@ -124,8 +124,8 @@ test('save creates new entries from filled cells', function () {
 
     $monday = now()->startOfWeek()->toDateString();
     $wednesday = now()->startOfWeek()->addDays(2)->toDateString();
-    expect(TimeEntry::whereDate('spent_on', $monday)->where('user_id', $user->id)->first()->hours)->toBe('2.00');
-    expect(TimeEntry::whereDate('spent_on', $wednesday)->where('user_id', $user->id)->first()->hours)->toBe('3.00');
+    expect(TimeEntry::whereDate('spent_on', $monday)->where('user_id', $user->id)->first()->hours)->toBe('2.000000');
+    expect(TimeEntry::whereDate('spent_on', $wednesday)->where('user_id', $user->id)->first()->hours)->toBe('3.000000');
 
     Livewire::test(WeekView::class)
         ->assertSet("cellValues.{$rowKey}.0", '2:00')
