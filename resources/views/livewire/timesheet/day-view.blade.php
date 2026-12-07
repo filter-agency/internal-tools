@@ -67,6 +67,13 @@
         </div>
     @endif
 
+    {{-- Sticky header: action row + week strip stay on screen while entries scroll (short windows excepted). --}}
+    <div aria-hidden="true"></div>
+    <div
+        x-data="stickyHeader"
+        :class="stuck && 'shadow-[0_1px_0_0_rgb(229_231_235),0_6px_8px_-6px_rgb(0_0_0_/_0.12)]'"
+        class="[@media(min-height:640px)]:sticky top-0 z-30 bg-gray-50 -mx-4 px-4 sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8 -mt-3 pt-3 pb-3 mb-3"
+    >
     {{-- Day header --}}
     <div class="flex items-center justify-between mb-4">
         <div class="flex items-center gap-3">
@@ -190,7 +197,7 @@
     </div>
 
     {{-- Week strip --}}
-    <div class="bg-white rounded-xl shadow-sm border border-gray-200 mb-6 overflow-hidden">
+    <div class="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
         <div class="grid grid-cols-7 divide-x divide-gray-100">
             @foreach ($weekDays as $day)
                 @php
@@ -214,6 +221,7 @@
                 </button>
             @endforeach
         </div>
+    </div>
     </div>
 
     {{-- Entries list --}}
