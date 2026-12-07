@@ -25,8 +25,15 @@
         <div class="mb-4 px-4 py-2 bg-green-50 border border-green-200 rounded text-sm text-green-700">{{ session('copy_rows_message') }}</div>
     @endif
 
+    {{-- Sticky header: action row (the table head sticks beneath it on lg+) stay on screen while entries scroll (short windows excepted). --}}
+    <div aria-hidden="true"></div>
+    <div
+        x-data="stickyHeader('#week-table-head')"
+        :class="stuck && 'shadow-[0_1px_0_0_rgb(229_231_235),0_6px_8px_-6px_rgb(0_0_0_/_0.12)]'"
+        class="[@media(min-height:640px)]:sticky top-0 z-30 bg-gray-50 -mx-4 px-4 sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8 -mt-3 pt-3 pb-3 mb-1"
+    >
     {{-- Week header — shares the Day view's action and date styling. --}}
-    <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+    <div class="flex flex-wrap items-center justify-between gap-3">
         <div class="flex flex-wrap items-center gap-3">
             @unless($isReadOnly)
                 <button wire:click="openAddRowModal"
@@ -105,6 +112,7 @@
             @endif
         </div>
     </div>
+    </div>
 
     @if($errors->has('cellValues.*'))
         <div class="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700" role="alert">
@@ -113,9 +121,10 @@
     @endif
 
     {{-- Week table --}}
-    <div class="bg-white rounded-xl shadow-sm border border-gray-200 overflow-x-auto">
+    {{-- overflow-x-clip on lg+ so the thead can stick to the page; narrower windows keep sideways scroll. --}}
+    <div class="bg-white rounded-xl shadow-sm border border-gray-200 overflow-x-auto lg:overflow-x-clip">
         <table class="min-w-full text-sm">
-            <thead class="bg-white border-b border-gray-200">
+            <thead id="week-table-head" class="bg-white border-b border-gray-200 z-20 lg:[@media(min-height:640px)]:sticky lg:top-[var(--timesheet-header-h,0px)] lg:shadow-[0_1px_0_0_rgb(229_231_235)]">
                 <tr>
                     <th class="px-4 py-3 text-left font-medium text-gray-600" style="min-width: 224px;">Project &amp; task</th>
                     @foreach($weekDays as $day)
