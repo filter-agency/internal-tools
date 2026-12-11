@@ -140,7 +140,7 @@
                     @endforeach
                     <th class="px-2 py-3 text-right font-medium text-gray-600" style="min-width: 70px;">Total</th>
                     @unless($isReadOnly)
-                        <th class="px-2 py-3" style="width: 36px;"></th>
+                        <th class="px-2 py-3" style="width: 48px;"><span class="sr-only">Remove</span></th>
                     @endunless
                 </tr>
             </thead>
@@ -210,11 +210,14 @@
                         </td>
                         @unless($isReadOnly)
                             <td class="px-2 py-3 text-center">
-                                <button wire:click="removeRow('{{ $row['key'] }}')"
+                                <button type="button"
+                                        wire:click="removeRow('{{ $row['key'] }}')"
                                         wire:confirm="Remove this row? Any time logged against it this week will be deleted."
                                         @disabled($rowHasLockedTime)
-                                        class="transition {{ $rowHasLockedTime ? 'text-gray-200 cursor-not-allowed' : 'text-gray-300 hover:text-red-600' }}" title="Remove row">
-                                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+                                        aria-label="Remove row: {{ $row['project_name'] }}, {{ $row['task_name'] }}"
+                                        title="{{ $rowHasLockedTime ? 'This row has time in a locked month' : 'Remove row' }}"
+                                        class="inline-flex h-8 w-8 items-center justify-center rounded-lg transition focus:outline-none focus-visible:ring-2 focus-visible:ring-red-500 {{ $rowHasLockedTime ? 'text-gray-300 cursor-not-allowed' : 'text-gray-500 hover:bg-red-50 hover:text-red-600' }}">
+                                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
                                 </button>
                             </td>
                         @endunless

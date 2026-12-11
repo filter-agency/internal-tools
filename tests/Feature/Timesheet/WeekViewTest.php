@@ -207,3 +207,53 @@ test('weekly dates are static headings and the Day toggle still switches views',
     expect($toggle->length)->toBe(1)
         ->and($toggle->item(0)->getAttribute('href'))->toBe(route($dayRoute, $parameters));
 })->with(['personal', 'admin', 'team']);
+
+test('an accidentally added empty row can be removed and stays removed', function () {
+    [$user, $project, $task] = weekViewSetup();
+    $this->actingAs($user);
+
+    $rowKey = weekViewRowKey($project, $task);
+
+    $component = Livewire::test(WeekView::class)
+        ->set('newRowProjectId', $project->id)
+        ->set('newRowTaskId', $task->id)
+        ->call('addRow')
+        ->assertSet("cellValues.{$rowKey}", ['', '', '', '', '', '', ''])
+        ->assertSeeHtml("removeRow('{$rowKey}')")
+        ->assertSeeHtml('aria-label="Remove row: '.e($project->timesheetDisplayName()).', '.e($task->name).'"');
+
+    $component->call('removeRow', $rowKey)
+        ->assertHasNoErrors()
+        ->assertSet('extraRows', [])
+        ->assertNotSet("cellValues.{$rowKey}", ['', '', '', '', '', '', ''])
+        ->assertDontSeeHtml("removeRow('{$rowKey}')");
+
+    expect(\App\Models\TimesheetExtraRow::where('user_id', $user->id)->count())->toBe(0);
+
+    // A fresh visit must not bring the row back.
+    session()->flush();
+    Livewire::test(WeekView::class)->assertDontSeeHtml("removeRow('{$rowKey}')");
+});
+
+test('removing an added row keeps the other added rows', function () {
+    [$user, $project, $task] = weekViewSetup();
+    $otherTask = Task::factory()->create();
+    $project->tasks()->attach($otherTask->id, ['is_billable' => true, 'hourly_rate_override' => null]);
+    $this->actingAs($user);
+
+    $rowKey = weekViewRowKey($project, $task);
+    $otherKey = weekViewRowKey($project, $otherTask);
+
+    Livewire::test(WeekView::class)
+        ->set('newRowProjectId', $project->id)->set('newRowTaskId', $task->id)->call('addRow')
+        ->set('newRowProjectId', $project->id)->set('newRowTaskId', $otherTask->id)->call('addRow')
+        ->call('removeRow', $rowKey)
+        ->assertSet('extraRows', [$otherKey])
+        ->assertDontSeeHtml("removeRow('{$rowKey}')")
+        ->assertSeeHtml("removeRow('{$otherKey}')");
+
+    session()->flush();
+    Livewire::test(WeekView::class)
+        ->assertDontSeeHtml("removeRow('{$rowKey}')")
+        ->assertSeeHtml("removeRow('{$otherKey}')");
+});
