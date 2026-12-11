@@ -6,6 +6,7 @@ use App\Livewire\Timesheet\WeekView;
 use App\Models\Project;
 use App\Models\Task;
 use App\Models\TimeEntry;
+use App\Models\TimesheetExtraRow;
 use App\Models\User;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -228,7 +229,7 @@ test('an accidentally added empty row can be removed and stays removed', functio
         ->assertNotSet("cellValues.{$rowKey}", ['', '', '', '', '', '', ''])
         ->assertDontSeeHtml("removeRow('{$rowKey}')");
 
-    expect(\App\Models\TimesheetExtraRow::where('user_id', $user->id)->count())->toBe(0);
+    expect(TimesheetExtraRow::where('user_id', $user->id)->count())->toBe(0);
 
     // A fresh visit must not bring the row back.
     session()->flush();
