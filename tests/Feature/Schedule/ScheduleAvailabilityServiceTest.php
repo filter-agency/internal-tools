@@ -63,3 +63,15 @@ test('assignments scheduled on non working days remain visible as over capacity'
     expect($summary['scheduled'])->toBe(6.0);
     expect($summary['availability'])->toBe(-6.0);
 });
+
+test('capacity for a period does not overshoot when the daily rate rounds up', function () {
+    $service = app(ScheduleAvailabilityService::class);
+    $user = User::factory()->create([
+        'weekly_capacity_hours' => 20,
+        'schedule_work_days' => [1, 2, 3],
+    ]);
+
+    expect($service->dailyCapacity($user))->toBe(6.67)
+        ->and($service->capacityForPeriod($user, '2026-12-07', '2026-12-13'))->toBe(20.0)
+        ->and($service->capacityForPeriod($user, '2026-12-07', '2026-12-08'))->toBe(13.33);
+});

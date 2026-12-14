@@ -11,6 +11,12 @@ use Illuminate\Support\Collection;
 
 class TimesheetCompletionService
 {
+    /**
+     * Shortfalls below this are not chased. The emails show hours to one
+     * decimal place, so anything smaller would read as "0.0 hours short".
+     */
+    public const MIN_SHORTFALL_MINUTES = 6;
+
     public function __construct(private readonly ScheduleAvailabilityService $scheduleAvailability) {}
 
     public function weeklyTarget(User $user): float
@@ -23,10 +29,10 @@ class TimesheetCompletionService
         $start = CarbonImmutable::instance($weekStart)->startOfDay();
         $end = $start->addDays(6);
 
-        return (float) TimeEntry::query()
+        return $this->minutesToHours((int) TimeEntry::query()
             ->where('user_id', $user->id)
             ->whereBetween('spent_on', [$start->startOfDay(), $end->endOfDay()])
-            ->sum('hours');
+            ->sum('minutes'));
     }
 
     public function monthlyTarget(User $user, CarbonInterface $monthStart): float
@@ -41,10 +47,10 @@ class TimesheetCompletionService
         $start = CarbonImmutable::instance($monthStart)->startOfMonth();
         $end = $start->endOfMonth();
 
-        return (float) TimeEntry::query()
+        return $this->minutesToHours((int) TimeEntry::query()
             ->where('user_id', $user->id)
             ->whereBetween('spent_on', [$start->startOfDay(), $end->endOfDay()])
-            ->sum('hours');
+            ->sum('minutes'));
     }
 
     /**
@@ -61,16 +67,24 @@ class TimesheetCompletionService
 
         $users = User::query()->notificationsActive()->orderBy('name')->get();
 
-        $totals = $this->aggregateHours($users->pluck('id')->all(), $start, $endOfWednesday);
+        $totals = $this->aggregateMinutes($users->pluck('id')->all(), $start, $endOfWednesday);
 
         return $users->map(function (User $user) use ($totals, $start, $endOfWednesday) {
-            $target = $user->effectiveWeeklyTarget();
+            $minutes = $totals[$user->id] ?? 0;
             $threshold = $this->scheduleAvailability->capacityForPeriod($user, $start, $endOfWednesday);
-            $hours = (float) ($totals[$user->id] ?? 0.0);
 
-            return compact('user', 'hours', 'target', 'threshold');
+            if (! $this->isShort($minutes, $threshold)) {
+                return null;
+            }
+
+            return [
+                'user' => $user,
+                'hours' => $this->minutesToHours($minutes),
+                'target' => $user->effectiveWeeklyTarget(),
+                'threshold' => $threshold,
+            ];
         })
-            ->filter(fn (array $row) => $row['hours'] < $row['threshold'])
+            ->filter()
             ->values();
     }
 
@@ -86,15 +100,17 @@ class TimesheetCompletionService
 
         $users = User::query()->notificationsActive()->orderBy('name')->get();
 
-        $totals = $this->aggregateHours($users->pluck('id')->all(), $start, $end);
+        $totals = $this->aggregateMinutes($users->pluck('id')->all(), $start, $end);
 
         return $users->map(function (User $user) use ($totals) {
+            $minutes = $totals[$user->id] ?? 0;
             $target = $user->effectiveWeeklyTarget();
-            $hours = (float) ($totals[$user->id] ?? 0.0);
 
-            return compact('user', 'hours', 'target');
+            return $this->isShort($minutes, $target)
+                ? ['user' => $user, 'hours' => $this->minutesToHours($minutes), 'target' => $target]
+                : null;
         })
-            ->filter(fn (array $row) => $row['hours'] < $row['target'])
+            ->filter()
             ->values();
     }
 
@@ -110,23 +126,39 @@ class TimesheetCompletionService
 
         $users = User::query()->notificationsActive()->orderBy('name')->get();
 
-        $totals = $this->aggregateHours($users->pluck('id')->all(), $start, $end);
+        $totals = $this->aggregateMinutes($users->pluck('id')->all(), $start, $end);
 
         return $users->map(function (User $user) use ($totals, $start) {
+            $minutes = $totals[$user->id] ?? 0;
             $target = $this->monthlyTarget($user, $start);
-            $hours = (float) ($totals[$user->id] ?? 0.0);
 
-            return compact('user', 'hours', 'target');
+            return $this->isShort($minutes, $target)
+                ? ['user' => $user, 'hours' => $this->minutesToHours($minutes), 'target' => $target]
+                : null;
         })
-            ->filter(fn (array $row) => $row['hours'] < $row['target'])
+            ->filter()
             ->values();
     }
 
     /**
-     * @param  array<int>  $userIds
-     * @return array<int, float> user_id => hours
+     * Compared in whole minutes: each entry's hours are rounded to 6 places,
+     * so summed hours can land fractionally under a target that was met.
      */
-    private function aggregateHours(array $userIds, CarbonImmutable $start, CarbonImmutable $end): array
+    private function isShort(int $loggedMinutes, float $targetHours): bool
+    {
+        return (int) round($targetHours * 60) - $loggedMinutes >= self::MIN_SHORTFALL_MINUTES;
+    }
+
+    private function minutesToHours(int $minutes): float
+    {
+        return $minutes / 60.0;
+    }
+
+    /**
+     * @param  array<int>  $userIds
+     * @return array<int, int> user_id => minutes
+     */
+    private function aggregateMinutes(array $userIds, CarbonImmutable $start, CarbonImmutable $end): array
     {
         if ($userIds === []) {
             return [];
@@ -135,10 +167,10 @@ class TimesheetCompletionService
         return TimeEntry::query()
             ->whereIn('user_id', $userIds)
             ->whereBetween('spent_on', [$start->startOfDay(), $end->endOfDay()])
-            ->selectRaw('user_id, SUM(hours) as hours')
+            ->selectRaw('user_id, SUM(minutes) as minutes')
             ->groupBy('user_id')
-            ->pluck('hours', 'user_id')
-            ->map(fn ($hours) => (float) $hours)
+            ->pluck('minutes', 'user_id')
+            ->map(fn ($minutes) => (int) $minutes)
             ->all();
     }
 }

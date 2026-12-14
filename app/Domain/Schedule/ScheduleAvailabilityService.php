@@ -80,19 +80,24 @@ final class ScheduleAvailabilityService
     public function capacityForPeriod(User|SchedulePlaceholder $assignee, CarbonInterface|string $startsOn, CarbonInterface|string $endsOn): float
     {
         $workDays = $assignee->effectiveScheduleWorkDays();
-        $dailyCapacity = $this->dailyCapacity($assignee);
+        $workingDays = $this->workingDaysBetween($startsOn, $endsOn, $workDays);
 
-        return round($this->workingDaysBetween($startsOn, $endsOn, $workDays) * $dailyCapacity, 2);
+        // Divide last: a rounded daily rate overshoots, e.g. 6.67h × 3 = 20.01h for a 20h week.
+        return round($workingDays * $this->weeklyCapacity($assignee) / max(count($workDays), 1), 2);
     }
 
     public function dailyCapacity(User|SchedulePlaceholder $assignee): float
     {
         $workDays = $assignee->effectiveScheduleWorkDays();
-        $weeklyCapacity = $assignee instanceof User
+
+        return round($this->weeklyCapacity($assignee) / max(count($workDays), 1), 2);
+    }
+
+    private function weeklyCapacity(User|SchedulePlaceholder $assignee): float
+    {
+        return $assignee instanceof User
             ? $assignee->effectiveWeeklyTarget()
             : (float) $assignee->weekly_capacity_hours;
-
-        return round($weeklyCapacity / max(count($workDays), 1), 2);
     }
 
     public function assignmentHoursForPeriod(ScheduleAssignment $assignment, CarbonInterface|string $startsOn, CarbonInterface|string $endsOn): float
